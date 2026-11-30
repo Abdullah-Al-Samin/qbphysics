@@ -1,0 +1,51 @@
+<div id="gate" role="dialog" aria-modal="true" aria-labelledby="gate-t" style="position:fixed;inset:0;z-index:50;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:20px">
+<form id="gate-f" style="width:min(100%,380px);background:var(--paper);border-radius:10px;padding:26px 24px;box-shadow:0 10px 30px -14px rgba(0,0,0,.35)">
+<h2 id="gate-t" style="font:400 28px/1.2 'Tiro Bangla',serif;margin:0 0 6px">সমাধান খাতা</h2>
+<p style="margin:0 0 16px;color:var(--soft)">সাইটটি খুলতে পাসওয়ার্ড দিন।</p>
+<input id="gate-p" type="password" autocomplete="current-password" aria-label="পাসওয়ার্ড" placeholder="পাসওয়ার্ড" style="width:100%;font:16px 'Hind Siliguri',sans-serif;min-height:46px;padding:0 14px;border-radius:23px;border:1.5px solid var(--rule);background:var(--bg);color:var(--ink)">
+<label style="display:flex;gap:8px;align-items:center;margin:12px 0;font-size:15px"><input type="checkbox" id="gate-r" checked style="width:18px;height:18px"> এই ডিভাইসে মনে রাখো</label>
+<button class="btn" type="submit" id="gate-b" style="width:100%;justify-content:center;background:var(--blue);color:#fff;border-color:var(--blue)">খুলুন</button>
+<p id="gate-m" role="alert" style="margin:10px 0 0;color:var(--red);min-height:1.4em"></p>
+</form></div>
+<script>
+{
+const G=__GATE__;
+const ub=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const KEYSTORE='khata-key';
+let key=null;
+async function derive(pw){
+  const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2',salt:ub(G.salt),iterations:G.iter,hash:'SHA-256'},base,{name:'AES-GCM',length:256},true,['decrypt']);
+}
+async function dec(o){return new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:ub(o.iv)},key,ub(o.ct)))}
+async function start(){
+  const meta=await dec(G.meta);                       // throws if the key is wrong
+  document.getElementById('data').textContent=meta;
+  const of=window.fetch.bind(window);
+  window.fetch=async(u,...r)=>{const res=await of(u,...r);
+    if(typeof u==='string'&&u.startsWith('data/')&&res.ok){let o=await res.json();if(!o||!o.iv){o=await (await of(u,{cache:'reload'})).json()}const txt=await dec(o);return new Response(txt,{status:200,headers:{'Content-Type':'application/json'}})}
+    return res};
+  const s=document.createElement('script');s.textContent=document.getElementById('app').textContent;document.body.appendChild(s);
+  document.getElementById('gate').remove();
+}
+async function tryKey(k,remember){
+  key=k;
+  try{await start();
+    if(remember){try{const raw=await crypto.subtle.exportKey('raw',k);localStorage.setItem(KEYSTORE,btoa(String.fromCharCode(...new Uint8Array(raw))))}catch(e){}}
+    return true}
+  catch(e){key=null;return false}
+}
+(async()=>{
+  try{const s=localStorage.getItem(KEYSTORE);
+    if(s){const k=await crypto.subtle.importKey('raw',ub(s),{name:'AES-GCM'},true,['decrypt']);if(await tryKey(k,false))return;localStorage.removeItem(KEYSTORE)}}catch(e){}
+  document.getElementById('gate-p').focus();
+})();
+document.getElementById('gate-f').addEventListener('submit',async e=>{
+  e.preventDefault();const m=document.getElementById('gate-m'),b=document.getElementById('gate-b');
+  const pw=document.getElementById('gate-p').value;if(!pw){m.textContent='পাসওয়ার্ড লিখুন।';return}
+  b.disabled=true;m.textContent='খোলা হচ্ছে…';
+  const ok=await tryKey(await derive(pw),document.getElementById('gate-r').checked);
+  if(!ok){m.textContent='পাসওয়ার্ড ঠিক নয়।';b.disabled=false;document.getElementById('gate-p').select()}
+});
+}
+</script>
